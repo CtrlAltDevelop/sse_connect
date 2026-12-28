@@ -1,0 +1,110 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'sse_event.dart';
+
+/// Decodes the bytes of a `text/event-stream` body into events.
+///
+/// `sseConnect` uses it for you. Reach for it when the bytes come from
+/// somewhere else, such as another HTTP package:
+///
+/// ```dart
+/// const SseDecoder().bind(byteStream).listen(print);
+/// ```
+///
+/// Prefer `bind` to `transform`, which does not accept a `Stream<Uint8List>`.
+class SseDecoder extends StreamTransformerBase<List<int>, SseEvent> {
+  /// Creates a decoder.
+  const SseDecoder();
+
+  @override
+  Stream<SseEvent> bind(Stream<List<int>> stream) =>
+      Stream<SseEvent>.eventTransformed(
+        sseLines(stream),
+        (EventSink<SseEvent> out) => _EventSink(out, SseParser()),
+      );
+}
+
+/// Splits a body into lines ending in CR, LF or CRLF.
+Stream<String> sseLines(Stream<List<int>> bytes) => bytes
+    .cast<List<int>>() // It may be a Stream<Uint8List>, which has no transform.
+    .transform(const Utf8Decoder(allowMalformed: true))
+    .transform(const LineSplitter());
+
+class _EventSink implements EventSink<String> {
+  _EventSink(this._out, this._parser);
+
+  final EventSink<SseEvent> _out;
+  final SseParser _parser;
+
+  @override
+  void add(String line) {
+    final SseEvent? event = _parser.addLine(line);
+    if (event != null) _out.add(event);
+  }
+
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) =>
+      _out.addError(error, stackTrace);
+
+  @override
+  void close() => _out.close();
+}
+
+/// Interprets the lines of an event stream, as the WHATWG specification says.
+class SseParser {
+  /// Creates a parser that resumes after [lastEventId].
+  SseParser({this.lastEventId = ''}) : _id = lastEventId;
+
+  /// The id to resume from. Only changes when an event is complete, so an
+  /// event cut off half way is asked for again.
+  String lastEventId;
+
+  /// The reconnect delay the server asked for, if any.
+  Duration? retry;
+
+  static final RegExp _digits = RegExp(r'^[0-9]{1,9}$');
+
+  final List<String> _data = <String>[];
+  String _event = '';
+  String _id;
+  Duration? _retry;
+
+  /// Takes one line, and returns the event it completes, if any.
+  SseEvent? addLine(String line) {
+    if (line.isEmpty) return _dispatch();
+    final int colon = line.indexOf(':');
+    if (colon == 0) return null; // A comment, sent to keep the socket alive.
+    final String field = colon < 0 ? line : line.substring(0, colon);
+    String value = colon < 0 ? '' : line.substring(colon + 1);
+    if (value.startsWith(' ')) value = value.substring(1);
+    switch (field) {
+      case 'data':
+        _data.add(value);
+      case 'event':
+        _event = value;
+      case 'id':
+        if (!value.contains('\u0000')) _id = value;
+      case 'retry':
+        if (_digits.hasMatch(value)) {
+          _retry = Duration(milliseconds: int.parse(value));
+        }
+    }
+    return null;
+  }
+
+  SseEvent? _dispatch() {
+    lastEventId = _id;
+    retry = _retry;
+    final SseEvent? event = _data.isEmpty
+        ? null
+        : SseEvent(
+            event: _event.isEmpty ? 'message' : _event,
+            data: _data.join('\n'),
+            id: lastEventId,
+          );
+    _data.clear();
+    _event = '';
+    return event;
+  }
+}

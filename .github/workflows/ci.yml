@@ -1,0 +1,25 @@
+# Runs the tests on pull requests into main and on pushes to main.
+# The job lives once in CtrlAltDevelop/ci-workflows (dart-test.yml).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  test:
+    name: Test
+    uses: CtrlAltDevelop/ci-workflows/.github/workflows/dart-test.yml@v1.2.2
+    permissions:
+      contents: read
+    with:
+      sdk: dart
