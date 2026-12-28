@@ -9,8 +9,10 @@ import 'sse_event.dart';
 /// somewhere else, such as another HTTP package:
 ///
 /// ```dart
-/// byteStream.transform(const SseDecoder()).listen(print);
+/// const SseDecoder().bind(byteStream).listen(print);
 /// ```
+///
+/// Prefer `bind` to `transform`, which does not accept a `Stream<Uint8List>`.
 class SseDecoder extends StreamTransformerBase<List<int>, SseEvent> {
   /// Creates a decoder.
   const SseDecoder();
@@ -25,6 +27,7 @@ class SseDecoder extends StreamTransformerBase<List<int>, SseEvent> {
 
 /// Splits a body into lines ending in CR, LF or CRLF.
 Stream<String> sseLines(Stream<List<int>> bytes) => bytes
+    .cast<List<int>>() // It may be a Stream<Uint8List>, which has no transform.
     .transform(const Utf8Decoder(allowMalformed: true))
     .transform(const LineSplitter());
 

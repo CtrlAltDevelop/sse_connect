@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:sse_connect/src/sse_decoder.dart';
 import 'package:test/test.dart';
@@ -55,6 +56,12 @@ void main() {
           ]),
           expected);
     }
+  });
+
+  test('accepts a stream of Uint8List, as dio and dart:io give', () async {
+    final Stream<Uint8List> bytes = Stream.value(utf8.encode('data: a\n\n'));
+
+    expect((await const SseDecoder().bind(bytes).single).data, 'a');
   });
 
   test('keeps an id only once its event is complete', () {

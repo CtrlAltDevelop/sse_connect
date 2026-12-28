@@ -81,7 +81,9 @@ sseConnect(
 ```
 
 - The wait starts at 1 second, or at what the server asks for with `retry:`,
-  and doubles up to 30. Receiving an event starts the count again.
+  and doubles up to 30, or to the server's own value if that is longer.
+  Receiving an event starts the count again, and so does a connection that lasts
+  for `maxDelay`.
 - `idleTimeout` is off by default. Turn it on for phones, where a network can
   vanish without closing the socket, and set it above the server's keep-alive
   interval.
@@ -123,8 +125,11 @@ Log `onReconnect` while setting up.
 `SseDecoder` turns any stream of bytes into events:
 
 ```dart
-byteStream.transform(const SseDecoder()).listen(print);
+const SseDecoder().bind(byteStream).listen(print);
 ```
+
+With `dio`, `byteStream` is `response.data!.stream` of a request made with
+`ResponseType.stream`.
 
 ## Moving from flutter_client_sse
 
