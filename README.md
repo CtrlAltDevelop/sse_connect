@@ -1,5 +1,13 @@
 # sse_connect
 
+<p align="center">
+  <a href="https://ctrlaltdev.me/sse_connect/">
+    <img src="https://img.shields.io/badge/%E2%96%B6_LIVE_DEMO-Try_it_in_your_browser-0175C2?style=for-the-badge&logo=dart&logoColor=white&labelColor=0F172A" alt="Live demo: try it in your browser" height="44">
+  </a>
+</p>
+
+Drop the connection and watch the client come back for what it missed.
+
 [![pub package](https://img.shields.io/pub/v/sse_connect.svg)](https://pub.dev/packages/sse_connect)
 [![CI](https://github.com/CtrlAltDevelop/sse_connect/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CtrlAltDevelop/sse_connect/actions/workflows/ci.yml?query=branch%3Amain)
 [![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/sse_connect/blob/main/LICENSE)
