@@ -393,4 +393,65 @@ void main() {
 
     expect(body.hasListener, isFalse);
   });
+
+  test('does not count quiet connections that held as failures', () async {
+    var connections = 0;
+    final client = MockClient.streaming((_, __) async {
+      connections++;
+      return http.StreamedResponse(
+        Stream.fromFuture(
+          Future.delayed(
+            const Duration(milliseconds: 40),
+            () => utf8.encode(': ping\n\n'),
+          ),
+        ),
+        connections < 6 ? 200 : 204,
+        headers: {'content-type': 'text/event-stream'},
+      );
+    });
+
+    await sseConnect(
+      url,
+      client: client,
+      reconnect: const SseReconnect(
+        maxDelay: Duration(milliseconds: 10),
+        maxAttempts: 1,
+      ),
+    ).drain<void>();
+
+    expect(connections, 6);
+  });
+
+  test('gives up on a server that closes at once every time', () async {
+    handler = (request, _) => send(request, ': hello\n\n');
+
+    await sseConnect(
+      url,
+      reconnect: const SseReconnect(
+        initialDelay: Duration(milliseconds: 1),
+        maxAttempts: 2,
+      ),
+    ).drain<void>();
+
+    expect(requests, hasLength(3));
+  });
+
+  test('releases the response when onOpen throws', () async {
+    final body = StreamController<List<int>>();
+    var cancelled = false;
+    body.onCancel = () => cancelled = true;
+    final client = MockClient.streaming(
+      (_, __) async => http.StreamedResponse(
+        body.stream,
+        200,
+        headers: {'content-type': 'text/event-stream'},
+      ),
+    );
+
+    await expectLater(
+      sseConnect(url, client: client, onOpen: () => throw StateError('x')),
+      emitsInOrder([emitsError(isStateError), emitsDone]),
+    );
+    expect(cancelled, isTrue);
+  });
 }

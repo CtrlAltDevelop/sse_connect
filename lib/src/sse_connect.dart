@@ -115,8 +115,14 @@ class _Connection {
     onCancel: _cancel,
   );
 
-  /// Completes on cancel. Aborts the request and cuts a reconnect wait short.
-  final Completer<void> _cancelled = Completer<void>();
+  bool _isCancelled = false;
+
+  /// Aborts the request in flight. Replaced for every connection, so that a
+  /// stream that reconnects for weeks does not pile up listeners.
+  Completer<void>? _abort;
+
+  /// Ends the current wait: for the body to finish, or for the next attempt.
+  Completer<void>? _wait;
   StreamSubscription<String>? _lines;
   String _lastEventId;
   Duration? _serverDelay;
@@ -126,7 +132,7 @@ class _Connection {
 
   Future<void> _run() async {
     try {
-      while (!_cancelled.isCompleted) {
+      while (!_isCancelled) {
         SseException? error;
         try {
           if (!await _connect()) break;
@@ -134,7 +140,7 @@ class _Connection {
           if (!_isRetryable(caught)) rethrow;
           error = caught;
         }
-        if (_cancelled.isCompleted) break;
+        if (_isCancelled) break;
 
         _attempt++;
         final Duration? delay =
@@ -144,10 +150,10 @@ class _Connection {
           break;
         }
         onReconnect?.call(_attempt, delay, error);
-        await _wait(delay);
+        await _sleep(delay);
       }
     } catch (error, stackTrace) {
-      if (!_cancelled.isCompleted) _events.addError(error, stackTrace);
+      if (!_isCancelled) _events.addError(error, stackTrace);
     } finally {
       if (_givenClient == null) _client.close();
       unawaited(_events.close());
@@ -160,11 +166,14 @@ class _Connection {
         SseConnectionException() => true,
       };
 
-  Future<void> _wait(Duration delay) {
-    final Completer<void> elapsed = Completer<void>();
-    final Timer timer = Timer(delay, elapsed.complete);
-    return Future.any(<Future<void>>[elapsed.future, _cancelled.future])
-        .whenComplete(timer.cancel);
+  Future<void> _sleep(Duration delay) {
+    final Completer<void> elapsed = _wait = Completer<void>();
+    final Timer timer = Timer(delay, () => _complete(elapsed));
+    return elapsed.future.whenComplete(timer.cancel);
+  }
+
+  static void _complete(Completer<void>? completer) {
+    if (completer != null && !completer.isCompleted) completer.complete();
   }
 
   /// Opens one connection and reads it to its end.
@@ -173,17 +182,12 @@ class _Connection {
   Future<bool> _connect() async {
     final Map<String, String> fresh =
         await dynamicHeaders?.call() ?? const <String, String>{};
-    if (_cancelled.isCompleted) return false;
+    if (_isCancelled) return false;
 
-    final Completer<void> abort = Completer<void>();
-    unawaited(
-      _cancelled.future.then((_) {
-        if (!abort.isCompleted) abort.complete();
-      }),
-    );
+    final Completer<void> abort = _abort = Completer<void>();
     try {
       final http.StreamedResponse response = await _send(fresh, abort.future);
-      if (_cancelled.isCompleted) {
+      if (_isCancelled) {
         // A client that cannot abort still has to let go of the socket.
         await _discard(response.stream);
         return false;
@@ -193,12 +197,17 @@ class _Connection {
         return false;
       }
       await _check(response);
-      onOpen?.call();
+      try {
+        onOpen?.call();
+      } catch (_) {
+        await _discard(response.stream);
+        rethrow;
+      }
       await _read(response.stream);
       return true;
     } finally {
       // Also stops a request that timed out.
-      if (!abort.isCompleted) abort.complete();
+      _complete(abort);
     }
   }
 
@@ -269,10 +278,11 @@ class _Connection {
 
   Future<void> _read(Stream<List<int>> bytes) {
     // [onOpen] may have cancelled.
-    if (_cancelled.isCompleted) return _discard(bytes);
+    if (_isCancelled) return _discard(bytes);
+    final Stopwatch open = Stopwatch()..start();
     final Duration? limit = idleTimeout;
     final SseParser parser = SseParser(lastEventId: _lastEventId);
-    final Completer<void> done = Completer<void>();
+    final Completer<void> done = _wait = Completer<void>();
     final StreamSubscription<String> lines =
         sseLines(limit == null ? bytes : bytes.timeout(limit)).listen(
       (String line) {
@@ -288,20 +298,23 @@ class _Connection {
           done.completeError(SseConnectionException(error), stackTrace);
         }
       },
-      onDone: () {
-        if (!done.isCompleted) done.complete();
-      },
+      onDone: () => _complete(done),
       cancelOnError: true,
     );
     if (_events.isPaused) lines.pause();
     _lines = lines;
-    return Future.any(<Future<void>>[done.future, _cancelled.future])
-        .whenComplete(() => _lines = null);
+    return done.future.whenComplete(() {
+      _lines = null;
+      // A quiet connection that held was a success, though no event came.
+      if (open.elapsed >= reconnect.maxDelay) _attempt = 0;
+    });
   }
 
   Future<void> _cancel() async {
     final StreamSubscription<String>? lines = _lines;
-    if (!_cancelled.isCompleted) _cancelled.complete();
+    _isCancelled = true;
+    _complete(_abort);
+    _complete(_wait);
     try {
       await lines?.cancel();
     } on Exception {
