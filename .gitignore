@@ -29,3 +29,6 @@ migrate_working_dir/
 .flutter-plugins-dependencies
 /build/
 /coverage/
+
+# The landing page's compiled output, built fresh by the Pages workflow.
+/site/

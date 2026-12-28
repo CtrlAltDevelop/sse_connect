@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="canonical" href="https://ctrlaltdev.me/sse_connect/">
+    <title>sse_connect — server-sent events (SSE) client for Dart and Flutter</title>
+    <meta name="description" content="Server-sent events (SSE) client for Dart and Flutter. One Stream per connection, GET or POST, automatic reconnect, typed errors, web support.">
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fbfbfa;
+        --panel: #ffffff;
+        --line: #e3e1dc;
+        --ink: #1d1c1a;
+        --muted: #6c6a65;
+        --ok: #1a6b3c;
+        --bad: #a5301f;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #15140f;
+          --panel: #1e1d18;
+          --line: #35332c;
+          --ink: #eceae4;
+          --muted: #9b9890;
+          --ok: #6bbd8c;
+          --bad: #e8826f;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 40px 16px 64px;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.6 ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+      }
+      main {
+        max-width: 860px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 28px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        margin: 28px 0 8px;
+      }
+      p {
+        color: var(--muted);
+        margin: 0 0 8px;
+      }
+      a {
+        color: inherit;
+      }
+      code,
+      pre {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        font-size: 13px;
+      }
+      pre {
+        margin: 0;
+        padding: 12px 14px;
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+      .log {
+        height: 220px;
+        overflow: auto;
+        white-space: pre-wrap;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        align-items: center;
+        color: var(--ink);
+      }
+      button {
+        font: inherit;
+        padding: 6px 14px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+        color: inherit;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .columns {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 0 20px;
+      }
+      .columns > section {
+        min-width: 0;
+      }
+      .ok {
+        color: var(--ok);
+      }
+      .bad {
+        color: var(--bad);
+      }
+      footer {
+        margin-top: 40px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>sse_connect</h1>
+      <p>
+        A server-sent events (SSE) client for Dart and Flutter that is just a
+        <code>Stream</code>. Listening connects, cancelling disconnects.
+      </p>
+      <p>
+        <a href="https://pub.dev/packages/sse_connect">pub.dev</a> ·
+        <a href="https://github.com/CtrlAltDevelop/sse_connect">source</a>
+      </p>
+
+      <h2>Try it: drop the connection</h2>
+      <p>
+        The server keeps producing prices while you are away. On reconnecting,
+        the client says which one it saw last and gets the ones it missed.
+      </p>
+      <p class="controls">
+        <button id="toggle" type="button">Disconnect</button>
+        <button id="drop" type="button">Drop the connection</button>
+        <label><input id="down" type="checkbox" /> Server down (503)</label>
+        <strong id="state" role="status"></strong>
+      </p>
+
+      <div class="columns">
+        <section>
+          <h2>Events received</h2>
+          <pre id="events" class="log" tabindex="0" aria-label="Events received"></pre>
+        </section>
+        <section>
+          <h2>What the server sees</h2>
+          <pre id="requests" class="log" tabindex="0" aria-label="What the server sees"></pre>
+        </section>
+      </div>
+
+      <h2>The code</h2>
+      <pre>final subscription = sseConnect(
+  Uri.parse('https://example.com/prices'),
+  onOpen: showOnline,
+  onReconnect: (attempt, delay, error) =&gt; showOffline(retryIn: delay),
+).listen((event) =&gt; print('#${event.id} ${event.data}'));
+
+await subscription.cancel(); // closes the connection</pre>
+
+      <h2>What it does</h2>
+      <ul>
+        <li>GET, POST or any other method, with headers and a body.</li>
+        <li>Reconnects with backoff and resumes with <code>Last-Event-ID</code>.</li>
+        <li>Leaves a dropped POST alone, so an LLM reply is not paid for twice.</li>
+        <li>Runs any number of connections at once.</li>
+        <li>Pure Dart: mobile, desktop, web, servers and CLIs.</li>
+      </ul>
+
+      <h2>Install</h2>
+      <pre>dart pub add sse_connect</pre>
+
+      <footer>
+        The client is the real package compiled to JavaScript. The server is
+        <a
+          href="https://github.com/CtrlAltDevelop/sse_connect/blob/main/example/web/demo_server.dart"
+          >simulated in this page</a
+        >, so nothing leaves the browser.
+      </footer>
+    </main>
+    <script defer src="main.dart.js"></script>
+  </body>
+</html>

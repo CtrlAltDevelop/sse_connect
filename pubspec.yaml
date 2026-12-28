@@ -3,6 +3,7 @@ description: >-
   Server-sent events (SSE) client for Dart and Flutter. One Stream per
   connection, GET or POST, automatic reconnect, typed errors, web support.
 version: 0.1.0
+homepage: https://ctrlaltdev.me/sse_connect/
 repository: https://github.com/CtrlAltDevelop/sse_connect
 issue_tracker: https://github.com/CtrlAltDevelop/sse_connect/issues
 
@@ -28,3 +29,5 @@ dev_dependencies:
   lints: ">=4.0.0 <7.0.0"
   stream_channel: ">=2.1.0 <3.0.0"
   test: ">=1.25.8 <2.0.0"
+  # Only for example/web, the landing page. The package itself touches no DOM.
+  web: ">=1.1.0 <2.0.0"
