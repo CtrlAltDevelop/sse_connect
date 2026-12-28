@@ -24,6 +24,15 @@ void main() {
     expectAbout(policy.delayFor(1, serverDelay: Duration.zero), 100);
   });
 
+  test('never returns sooner than the server asked', () {
+    const minute = Duration(minutes: 1);
+    for (var i = 0; i < 200; i++) {
+      final delay = const SseReconnect().delayFor(1 + i, serverDelay: minute)!;
+      expect(delay, greaterThanOrEqualTo(minute));
+      expect(delay, lessThanOrEqualTo(minute * 1.2));
+    }
+  });
+
   test('survives a zero initial delay', () {
     const policy = SseReconnect(initialDelay: Duration.zero);
     expectAbout(policy.delayFor(1), 100);

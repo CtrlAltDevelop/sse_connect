@@ -10,7 +10,8 @@ import 'dart:math';
 class SseReconnect {
   /// Creates a policy that doubles [initialDelay] up to [maxDelay].
   ///
-  /// [maxAttempts] counts attempts since the last event was received; `null`
+  /// [maxAttempts] counts attempts in a row. Receiving an event starts the
+  /// count again, and so does a connection that lasts for [maxDelay]. `null`
   /// means no limit.
   const SseReconnect({
     this.initialDelay = const Duration(seconds: 1),
@@ -24,7 +25,7 @@ class SseReconnect {
   /// The wait before the first attempt, until the server sends its own `retry`.
   final Duration initialDelay;
 
-  /// The longest wait.
+  /// The longest wait, unless the server asks for a longer one.
   final Duration maxDelay;
 
   /// How many attempts in a row to make before giving up.
@@ -44,12 +45,17 @@ class SseReconnect {
     if (limit != null && attempt > limit) return null;
     final Duration asked = serverDelay ?? initialDelay;
     final Duration base = asked < _minDelay ? _minDelay : asked;
+    final Duration ceiling =
+        serverDelay != null && serverDelay > maxDelay ? serverDelay : maxDelay;
     // Doubles saturate at infinity where ints would wrap.
     final double delay = min(
       base.inMicroseconds * pow(2.0, attempt - 1).toDouble(),
-      maxDelay.inMicroseconds.toDouble(),
+      ceiling.inMicroseconds.toDouble(),
     );
-    final double spread = 1 + (_random.nextDouble() * 2 - 1) * _jitter;
+    // Only ever later than the server asked, never sooner.
+    final double lowest = serverDelay == null ? -1 : 0;
+    final double spread =
+        1 + (lowest + _random.nextDouble() * (1 - lowest)) * _jitter;
     return Duration(microseconds: (delay * spread).round());
   }
 }
