@@ -76,8 +76,11 @@ class SseParser {
     final int colon = line.indexOf(':');
     if (colon == 0) return null; // A comment, sent to keep the socket alive.
     final String field = colon < 0 ? line : line.substring(0, colon);
-    String value = colon < 0 ? '' : line.substring(colon + 1);
-    if (value.startsWith(' ')) value = value.substring(1);
+    // One space after the colon is not part of the value. Skipped here, so
+    // that each line is copied once.
+    final bool spaced = line.startsWith(' ', colon + 1);
+    final String value =
+        colon < 0 ? '' : line.substring(spaced ? colon + 2 : colon + 1);
     switch (field) {
       case 'data':
         _data.add(value);
