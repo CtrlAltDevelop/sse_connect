@@ -1,4 +1,4 @@
-## Unreleased
+## 0.2.0 - 2026-12-30
 
 - New `sseConnect` arguments: `retryWhen`, `reconnectSignal`, `doneWhen`,
   `dynamicUrl`, `dynamicBody`, `connectTimeout`, `maxEventSize`, `onResponse`,
