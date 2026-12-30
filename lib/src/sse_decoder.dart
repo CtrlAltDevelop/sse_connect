@@ -25,6 +25,30 @@ class SseDecoder extends StreamTransformerBase<List<int>, SseEvent> {
       );
 }
 
+/// A line or an event grew past the size allowed for it.
+class SseSizeLimit extends FormatException {
+  /// Creates an error for a limit of [limit].
+  const SseSizeLimit(int limit)
+      : super('The server sent an event larger than $limit');
+}
+
+/// Fails [bytes] once an unfinished line is certainly longer than [limit]
+/// characters, before it is buffered whole. [SseParser] makes the exact check.
+Stream<List<int>> limitLines(Stream<List<int>> bytes, int limit) {
+  int pending = 0;
+  return bytes.map<List<int>>((List<int> chunk) {
+    int end = chunk.length - 1;
+    while (end >= 0 && chunk[end] != 0x0A && chunk[end] != 0x0D) {
+      end--;
+    }
+    final int tail = chunk.length - 1 - end;
+    pending = end < 0 ? pending + tail : tail;
+    // A character takes at most three bytes, so this never fails a legal line.
+    if (pending > limit * 3) throw SseSizeLimit(limit);
+    return chunk;
+  });
+}
+
 /// Splits a body into lines ending in CR, LF or CRLF.
 Stream<String> sseLines(Stream<List<int>> bytes) => bytes
     .cast<List<int>>() // It may be a Stream<Uint8List>, which has no transform.
@@ -54,7 +78,12 @@ class _EventSink implements EventSink<String> {
 /// Interprets the lines of an event stream, as the WHATWG specification says.
 class SseParser {
   /// Creates a parser that resumes after [lastEventId].
-  SseParser({this.lastEventId = ''}) : _id = lastEventId;
+  SseParser({this.lastEventId = '', this.maxEventSize}) : _id = lastEventId;
+
+  /// The most characters one line, or the data of one event, may hold.
+  final int? maxEventSize;
+
+  int _size = 0;
 
   /// The id to resume from. Only changes when an event is complete, so an
   /// event cut off half way is asked for again.
@@ -73,14 +102,22 @@ class SseParser {
   /// Takes one line, and returns the event it completes, if any.
   SseEvent? addLine(String line) {
     if (line.isEmpty) return _dispatch();
+    final int? limit = maxEventSize;
+    if (limit != null && line.length > limit) throw SseSizeLimit(limit);
     final int colon = line.indexOf(':');
     if (colon == 0) return null; // A comment, sent to keep the socket alive.
     final String field = colon < 0 ? line : line.substring(0, colon);
-    String value = colon < 0 ? '' : line.substring(colon + 1);
-    if (value.startsWith(' ')) value = value.substring(1);
+    // One space after the colon is not part of the value. Skipped here, so
+    // that each line is copied once.
+    final bool spaced = line.startsWith(' ', colon + 1);
+    final String value =
+        colon < 0 ? '' : line.substring(spaced ? colon + 2 : colon + 1);
     switch (field) {
       case 'data':
         _data.add(value);
+        if (limit != null && (_size += value.length + 1) > limit + 1) {
+          throw SseSizeLimit(limit);
+        }
       case 'event':
         _event = value;
       case 'id':
@@ -104,6 +141,7 @@ class SseParser {
             id: lastEventId,
           );
     _data.clear();
+    _size = 0;
     _event = '';
     return event;
   }

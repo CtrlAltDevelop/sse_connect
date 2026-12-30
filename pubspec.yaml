@@ -2,7 +2,7 @@ name: sse_connect
 description: >-
   Server-sent events (SSE) client for Dart and Flutter. One Stream per
   connection, GET or POST, automatic reconnect, typed errors, web support.
-version: 0.1.0
+version: 0.2.0
 homepage: https://ctrlaltdev.me/sse_connect/
 repository: https://github.com/CtrlAltDevelop/sse_connect
 issue_tracker: https://github.com/CtrlAltDevelop/sse_connect/issues
