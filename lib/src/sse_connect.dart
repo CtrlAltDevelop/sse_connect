@@ -7,6 +7,7 @@ import 'sse_decoder.dart';
 import 'sse_event.dart';
 import 'sse_exception.dart';
 import 'sse_reconnect.dart';
+import 'sse_retry_after.dart';
 
 /// Connects to a server-sent events endpoint.
 ///
@@ -143,12 +144,16 @@ class _Connection {
         if (_isCancelled) break;
 
         _attempt++;
-        final Duration? delay =
+        Duration? delay =
             reconnect.delayFor(_attempt, serverDelay: _serverDelay);
         if (delay == null) {
           if (error != null) throw error;
           break;
         }
+        final Duration asked =
+            (error is SseHttpException ? error.retryAfter : null) ??
+                Duration.zero;
+        if (asked > delay) delay = asked;
         onReconnect?.call(_attempt, delay, error);
         await _sleep(delay);
       }
@@ -167,6 +172,8 @@ class _Connection {
       };
 
   Future<void> _sleep(Duration delay) {
+    // [onReconnect] may have cancelled.
+    if (_isCancelled) return Future<void>.value();
     final Completer<void> elapsed = _wait = Completer<void>();
     final Timer timer = Timer(delay, () => _complete(elapsed));
     return elapsed.future.whenComplete(timer.cancel);
@@ -235,7 +242,20 @@ class _Connection {
     final Future<http.StreamedResponse> response = _client.send(request);
     final Duration? limit = idleTimeout;
     try {
-      return await (limit == null ? response : response.timeout(limit));
+      if (limit == null) return await response;
+      return await response.timeout(
+        limit,
+        onTimeout: () {
+          // A client that cannot abort may still deliver: let go of it then.
+          unawaited(
+            response.then<void>(
+              (http.StreamedResponse late) => _discard(late.stream),
+              onError: (Object _) {},
+            ),
+          );
+          throw TimeoutException('No response', limit);
+        },
+      );
     } on FormatException {
       rethrow; // An invalid header stays invalid however often it is sent.
     } on Exception catch (error, stackTrace) {
