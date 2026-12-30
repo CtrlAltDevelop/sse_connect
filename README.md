@@ -51,6 +51,7 @@ final events = sseConnect(
   body: jsonEncode({'prompt': 'Hello', 'stream': true}),
 );
 
+// Or pass doneWhen: (e) => e.data == '[DONE]' to have the stream end there.
 await for (final event in events) {
   if (event.data == '[DONE]') break; // some APIs end this way
   append(jsonDecode(event.data));
@@ -90,8 +91,52 @@ sseConnect(
 - `dynamicHeaders` runs before every connection, so a reconnect carries a fresh
   token.
 - A server stops the client for good by answering 204.
+- A `Retry-After` header is waited out (up to a day), and is readable as
+  `SseHttpException.retryAfter`.
 - An id with characters a header cannot carry, such as `é`, is not sent back.
 - To resume after a restart, store `event.id` and pass it as `lastEventId`.
+
+## Taking control
+
+Everything here is optional.
+
+```dart
+sseConnect(
+  url,
+  // Retry what would otherwise end the stream, after renewing the token.
+  retryWhen: (error) async {
+    if (error is SseHttpException && error.statusCode == 401) {
+      await renewToken();
+      return true;
+    }
+    return null; // everything else as usual
+  },
+  // Come back at once when the network or the app does.
+  reconnectSignal: networkRestored, // any Stream<void>
+  // A fresh URL for every connection.
+  dynamicUrl: (lastEventId) =>
+      url.replace(queryParameters: {'after': lastEventId}),
+  connectTimeout: const Duration(seconds: 10),
+  maxEventSize: 1 << 20,
+);
+```
+
+| Argument          | What it does                                                        |
+| ----------------- | ------------------------------------------------------------------- |
+| `retryWhen`       | decides whether an error, or a closed stream (`null`), is retried   |
+| `reconnectSignal` | skips the wait, or replaces the open connection                     |
+| `doneWhen`        | ends the stream at a marker event, without delivering it            |
+| `dynamicUrl`      | builds the URL for each connection from the last event id           |
+| `dynamicBody`     | builds the body for each connection from the last event id          |
+| `connectTimeout`  | limits the wait for response headers, apart from `idleTimeout`      |
+| `maxEventSize`    | fails the stream instead of buffering an oversized line or event    |
+| `onResponse`      | status and headers of every response, such as rate limits           |
+| `onComment`       | comment lines, which servers send as heartbeats                     |
+| `onLastEventId`   | the resumable id as it changes, including blocks that carry no data |
+
+`retryWhen` answers `true` to retry, `false` to stop and `null` for the usual
+behaviour. It works within `reconnect`: a `POST` needs `SseReconnect` too.
+`reconnectSignal` does not cut a `Retry-After` wait short.
 
 ## Errors
 
@@ -131,6 +176,18 @@ const SseDecoder().bind(byteStream).listen(print);
 With `dio`, `byteStream` is `response.data!.stream` of a request made with
 `ResponseType.stream`.
 
+## Sending events
+
+`SseEncoder` writes the same format, for a Dart server or a fake one in a test:
+
+```dart
+const encoder = SseEncoder();
+response.write(encoder.comment('ping'));
+response.write(encoder.encode(
+  const SseEvent(event: 'price', id: '7', data: '64000'),
+));
+```
+
 ## Moving from flutter_client_sse
 
 | `flutter_client_sse`                          | `sse_connect`                             |
@@ -142,7 +199,8 @@ With `dio`, `byteStream` is `response.data!.stream` of a request made with
 
 ## Testing your code
 
-Pass a `MockClient.streaming` from `package:http/testing.dart` as `client`.
+Pass a `MockClient.streaming` from `package:http/testing.dart` as `client`, and
+build the response body with `SseEncoder`.
 
 ## Contributing
 
